@@ -1,4 +1,4 @@
-"""Step 5: the API's SQL no longer touches the legacy `commitment` text column."""
+"""The API's SQL does not touch the legacy `commitment` text column (dropped in step 6)."""
 
 from datetime import date
 
@@ -20,17 +20,14 @@ def legacy_text(conn, fund_id):
     return conn.execute("SELECT commitment FROM funds WHERE fund_id = %s", (fund_id,)).fetchone()[0]
 
 
-def has_legacy_column(conn):
-    return conn.execute(
-        "SELECT 1 FROM information_schema.columns"
-        " WHERE table_name = 'funds' AND column_name = 'commitment'"
-    ).fetchone() is not None
-
-
 def test_every_query_works_without_the_legacy_column(conn):
-    """The proof that the next step can drop the column under this code: drop it here
-    (rolled back with the test) and run every statement the API has."""
-    conn.execute("ALTER TABLE funds DROP COLUMN IF EXISTS commitment")
+    """Every statement the API has, against the final schema. In step 5 this test dropped
+    the column itself to prove the drop was safe; from step 6 the migration has done it."""
+    columns = [r[0] for r in conn.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'funds'"
+    )]
+    assert "commitment" not in columns
+    assert {"commitment_cents", "currency"} <= set(columns)
 
     assert len(repo.list_funds(conn, None, None)) == 500
     assert len(repo.list_funds(conn, "vesper", "Buyout")) > 0
@@ -42,13 +39,24 @@ def test_every_query_works_without_the_legacy_column(conn):
     assert repo.update_commitment(conn, "NOPE", 1, "USD") is None
 
 
-def test_writes_leave_the_legacy_text_alone(conn):
-    """While the column still exists, this code neither fills nor clears it. The text goes
-    stale from here on, which is why step 5 is the last point at which step 3's code
-    (which reads the text) could be rolled back to."""
-    if not has_legacy_column(conn):
-        return  # already dropped by a later step's migration
+def test_writes_leave_the_legacy_text_alone(conn_before_drop):
+    """Before the drop, this code neither fills nor clears the text column: it had to be
+    ignoring the column completely for the drop to be safe under it."""
+    conn = conn_before_drop
     repo.update_commitment(conn, "F-1004", 200_000_000, "EUR")
     assert legacy_text(conn, "F-1004") == "$15,000,000 USD"
     repo.create_fund(conn, NEW_FUND)
     assert legacy_text(conn, "T-1") is None
+
+
+def test_final_schema_holds_the_csv_as_typed_money(conn):
+    rows = conn.execute(
+        "SELECT currency, count(*), sum(commitment_cents) FROM funds GROUP BY 1 ORDER BY 2 DESC"
+    ).fetchall()
+    assert rows == [
+        ("USD", 415, 452_525_001_111),
+        (None, 25, None),
+        ("GBP", 22, 16_575_000_000),
+        ("EUR", 20, 38_400_000_000),
+        ("JPY", 18, 1_612_500_000_000),
+    ]

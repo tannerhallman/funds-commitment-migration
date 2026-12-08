@@ -2,7 +2,8 @@
 
 A minimal app over `data/funds.csv`: Postgres, a Python API (FastAPI + psycopg, hand-written SQL), and a React frontend.
 
-`main` is the starting point: `commitment` is stored exactly as it arrives, as free text.
+`main` is the starting point: `commitment` is stored exactly as it arrives, as free text. The step
+branches below migrate it to `commitment_cents bigint` + `currency char(3)` without downtime.
 
 ## Migrating `commitment` to `commitment_cents` + `currency`
 
@@ -17,6 +18,48 @@ keeps serving correct traffic against this step's schema, because under a rollin
 | 3 | `step-3-backfill` | data + schema | Reconcile every row from its text in batches, then add and validate constraints |
 | 4 | `step-4-read-new-columns` | code | Read from the new columns; still write the text for step-3 instances |
 | 5 | `step-5-stop-writing-text` | code | No code reads or writes `commitment` any more; frontend sends structured edits |
+| 6 | `step-6-drop-commitment` | schema | Drop `commitment` |
+
+Schema steps and code steps alternate on purpose. A schema step is only safe if the code already running
+tolerates it, and a code step is only safe if the schema it needs is already there, so each kind of change
+gets its own deploy and its own PR. `make replay` (and CI, on every PR) checks each pair.
+
+### Gates between steps
+
+| Before shipping | This must be true | Because |
+|---|---|---|
+| 2 | Step 1 migrated | The dual-write needs the columns to exist |
+| 3 | Step 2 on **100%** of instances | A step-1 instance writes text only, and would re-stale rows behind the backfill |
+| 4 | Step 3 migrated | Reads move to columns that must already be complete |
+| 5 | Step 4 on **100%** of instances | A step-3 instance reads the text, which step 5 stops maintaining |
+| 6 | Step 5 on **100%** of instances | A step-4 instance still writes the column being dropped |
+
+The rule in the brief covers adjacent versions. These gates are what keep non-adjacent versions from
+ever overlapping.
+
+### Rolling back
+
+Migrations are forward-only; rolling back means redeploying older code.
+
+- From step 2, 3 or 4: redeploy the previous step's code. The text column is still complete and current.
+- From step 5: back to step 4 is safe. Back to step 3 is not, because the text has gone stale; it would
+  first need rebuilding from the structured columns.
+- From step 6: nothing to roll back to. The column is gone, and with it what only the text held (below).
+
+### Decisions about the data
+
+Only 318 of the 500 rows look like `$1,200,000 USD`. `tests/test_commitment.py` lists every shape.
+
+- **`commitment_cents` is the amount x 100 for every currency, including JPY**, so the column means the
+  same thing on every row. ISO 4217 minor units (yen x 1) would be the alternative; either is defensible,
+  mixing them is not.
+- **A bare `$` is USD.** Every `$` in the file that also has a code is USD.
+- **`~$1,000,000 USD` keeps the amount and loses the `~`.**
+- **`Undisclosed`, `TBD`, `Not reported` and blank all become NULL.**
+- **Four currencies are accepted: USD, EUR, GBP, JPY.** Anything else, or a symbol and code that
+  disagree, is treated as unknown rather than guessed at.
+
+What was left out of scope is listed at the end of this README.
 
 ## Run it
 
@@ -75,7 +118,7 @@ nearly trivial. It is concurrent writers on different versions that make the ord
 ## Layout
 
 ```
-api/            FastAPI app; repo.py holds every SQL statement
+api/            FastAPI app; repo.py holds every SQL statement, commitment.py the parsing rules
 api/migrate.py  forward-only migration runner (advisory-locked, tracks schema_migrations)
 api/seed.py     recreate database + load CSV
 migrations/     ordered .sql / .py migrations
@@ -98,8 +141,8 @@ is six steps, one branch and one open PR each, every branch cut from the one bef
 | 5 | [#5](https://github.com/tannerhallman/funds-commitment-migration/pull/5) | `step-5-stop-writing-text` | code |
 | 6 | [#6](https://github.com/tannerhallman/funds-commitment-migration/pull/6) | `step-6-drop-commitment` | schema |
 
-The README on `step-6-drop-commitment` adds the gate before each step, where rollback stops being
-possible, and the decisions made about the messy values in the CSV.
+The gate before each step, where rollback stops being possible, and the decisions made about the messy
+values in the CSV are at the top of this README.
 
 ### Out of scope
 
