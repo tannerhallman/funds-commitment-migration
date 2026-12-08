@@ -15,6 +15,7 @@ keeps serving correct traffic against this step's schema, because under a rollin
 | 1 | `step-1-add-columns` | schema | Add nullable `commitment_cents bigint`, `currency char(3)` |
 | 2 | `step-2-dual-write` | code | Every write fills the new columns as well as the text; reads still use the text |
 | 3 | `step-3-backfill` | data + schema | Reconcile every row from its text in batches, then add and validate constraints |
+| 4 | `step-4-read-new-columns` | code | Read from the new columns; still write the text for step-3 instances |
 
 ## Run it
 
@@ -65,7 +66,7 @@ every one of them, and can each read what the other wrote.
 | GET | `/api/funds?q=&strategy=` | list, optional search and strategy filter |
 | GET | `/api/funds/{fund_id}` | one fund |
 | POST | `/api/funds` | create |
-| PATCH | `/api/funds/{fund_id}` | set or clear the commitment |
+| PATCH | `/api/funds/{fund_id}` | set or clear the commitment: `{commitment_cents, currency}`, or legacy `{commitment}` text |
 
 The write endpoints exist on purpose: with a read-only app, changing a column under a rolling deploy is
 nearly trivial. It is concurrent writers on different versions that make the ordering matter.
