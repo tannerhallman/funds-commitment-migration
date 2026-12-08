@@ -21,17 +21,20 @@ SYMBOL_CURRENCY = {"$": "USD", "£": "GBP", "€": "EUR", "¥": "JPY"}
 SUPPORTED_CURRENCIES = frozenset(SYMBOL_CURRENCY.values())
 MAX_CENTS = 2**63 - 1  # bigint
 
+# Whitespace and letters are matched as ASCII only, so the SQL copy in the backfill
+# migration can match this byte for byte without depending on the database's locale.
+_SPACE = " \t\n\r\f\v"
 _PATTERN = re.compile(
     r"""
     ^
-    (?: (?P<prefix>[A-Z]{3}) \s+ )?
+    (?: (?P<prefix>[A-Za-z]{3}) \s+ )?
     (?P<symbol>[$£€¥])? \s*
     (?P<whole> [0-9]{1,3}(?:,[0-9]{3})+ | [0-9]+ )
     (?: \. (?P<fraction>[0-9]{1,2}) )?
-    (?: \s* (?P<suffix>[A-Z]{3}) )?
-    $
+    (?: \s* (?P<suffix>[A-Za-z]{3}) )?
+    \Z
     """,
-    re.VERBOSE,
+    re.VERBOSE | re.ASCII,
 )
 
 
@@ -39,14 +42,18 @@ def parse_commitment(text: str | None) -> tuple[int, str] | None:
     """Return (commitment_cents, currency), or None when the commitment is unknown."""
     if text is None:
         return None
-    s = text.strip().upper()
+    s = text.strip(_SPACE)
     if s.startswith("~"):
-        s = s[1:].lstrip()
+        s = s[1:].lstrip(_SPACE)
     m = _PATTERN.match(s)
     if m is None:
         return None
 
-    stated = {m["prefix"], m["suffix"], SYMBOL_CURRENCY.get(m["symbol"])} - {None}
+    stated = {
+        m["prefix"] and m["prefix"].upper(),
+        m["suffix"] and m["suffix"].upper(),
+        SYMBOL_CURRENCY.get(m["symbol"]),
+    } - {None}
     if len(stated) != 1:  # no currency at all, or symbol and code disagree
         return None
     (currency,) = stated
