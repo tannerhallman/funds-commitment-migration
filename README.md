@@ -14,6 +14,7 @@ keeps serving correct traffic against this step's schema, because under a rollin
 | 0 | `main` | | Starting point: `commitment text` |
 | 1 | `step-1-add-columns` | schema | Add nullable `commitment_cents bigint`, `currency char(3)` |
 | 2 | `step-2-dual-write` | code | Every write fills the new columns as well as the text; reads still use the text |
+| 3 | `step-3-backfill` | data + schema | Reconcile every row from its text in batches, then add and validate constraints |
 
 ## Run it
 
