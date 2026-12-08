@@ -29,6 +29,12 @@ SHAPES_IN_THE_CSV = [
 OTHER_INPUTS = [
     ("", None),
     ("   ", None),
+    ("\t$1 USD\n", (100, "USD")),  # ASCII whitespace is trimmed
+    ("\u00a0$1 USD", None),  # non-breaking space is not: parsing is ASCII-only by design
+    ("$1 U\u017fD", None),  # "ſ" upper-cases to "S" in Unicode; it must not become USD
+    ("~ $2 USD", (200, "USD")),
+    ("USD10", None),  # a leading code needs a space
+    ("10USD", (1_000, "USD")),
     ("$0 USD", (0, "USD")),
     ("$1.5 USD", (150, "USD")),  # one decimal place is tenths
     ("€1,000", (100_000, "EUR")),  # symbol alone is enough for non-$ too
