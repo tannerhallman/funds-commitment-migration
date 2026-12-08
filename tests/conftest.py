@@ -31,5 +31,7 @@ def migrated(seeded):
 
 @pytest.fixture
 def conn(migrated):
+    """A connection whose work is rolled back, so tests do not see each other's rows."""
     with psycopg.connect(migrated) as connection:
         yield connection
+        connection.rollback()
