@@ -21,9 +21,17 @@ point it at any Postgres instead of the Docker one.
 
 ## Replaying two versions against one database
 
-`make seed` always produces the same baseline state (the raw CSV, `commitment` as text) no matter which
-branch is checked out. `make migrate` then brings the schema up to the checkout. So, to see whether an
-older step still serves correctly against a newer step's schema:
+```sh
+make replay              # previous step inferred from the branch name (step-3-* -> step-2-*)
+make replay PREV=main    # or name any ref
+```
+
+That seeds, migrates to this checkout's schema, serves the previous step's code (from a temporary
+worktree) and this checkout's code side by side on one database, and runs `scripts/smoke.py` against the
+pair. CI runs the same thing on every PR against the PR's base branch.
+
+By hand, it is: `make seed` always produces the same baseline state (the raw CSV, `commitment` as text)
+no matter which branch is checked out, and `make migrate` then brings the schema up to the checkout.
 
 ```sh
 git worktree add ../funds-old <older-branch>      # second checkout, same database
@@ -57,6 +65,7 @@ api/            FastAPI app; repo.py holds every SQL statement
 api/migrate.py  forward-only migration runner (advisory-locked, tracks schema_migrations)
 api/seed.py     recreate database + load CSV
 migrations/     ordered .sql / .py migrations
-scripts/        smoke.py, the two-version compatibility check
+scripts/        replay.sh + smoke.py, the two-version compatibility check
+tests/          pytest; database tests run against a separate <dbname>_test database
 web/            Vite + React + TypeScript
 ```
