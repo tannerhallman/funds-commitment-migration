@@ -4,6 +4,16 @@ A minimal app over `data/funds.csv`: Postgres, a Python API (FastAPI + psycopg, 
 
 `main` is the starting point: `commitment` is stored exactly as it arrives, as free text.
 
+## Migrating `commitment` to `commitment_cents` + `currency`
+
+One branch per step, each cut from the previous one. The rule every step obeys: the previous step's code
+keeps serving correct traffic against this step's schema, because under a rolling deploy both run at once.
+
+| # | Branch | Kind | What changes |
+|---|---|---|---|
+| 0 | `main` | | Starting point: `commitment text` |
+| 1 | `step-1-add-columns` | schema | Add nullable `commitment_cents bigint`, `currency char(3)` |
+
 ## Run it
 
 Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 20+.
