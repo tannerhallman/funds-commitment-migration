@@ -1,4 +1,8 @@
-"""Step 3: the backfill and the constraints that follow it."""
+"""Step 3: the backfill and the constraints that follow it.
+
+The backfill reads the legacy text column, so its tests run against a database migrated
+only as far as step 3 (`conn_before_drop`), which is the schema that migration ran on.
+"""
 
 import csv
 import importlib.util
@@ -46,17 +50,18 @@ def test_sql_and_python_parsers_agree(conn):
         assert from_sql == (parse_commitment(text) or (None, None)), repr(text)
 
 
-def test_every_seeded_row_is_backfilled_from_its_text(conn):
-    rows = conn.execute("SELECT commitment, commitment_cents, currency FROM funds").fetchall()
+def test_every_seeded_row_is_backfilled_from_its_text(conn_before_drop):
+    rows = conn_before_drop.execute("SELECT commitment, commitment_cents, currency FROM funds").fetchall()
     assert len(rows) == 500
     for text, cents, currency in rows:
         assert (cents, currency) == (parse_commitment(text) or (None, None)), repr(text)
     assert sum(cents is not None for _, cents, _ in rows) == 475
 
 
-def test_backfill_reconciles_rows_left_stale_by_the_step_2_rollout(conn):
+def test_backfill_reconciles_rows_left_stale_by_the_step_2_rollout(conn_before_drop):
     """During the step 2 rollout an older instance writes only the text. The three ways
     that leaves a row wrong, and the backfill correcting each from the text:"""
+    conn = conn_before_drop
     set_row = "UPDATE funds SET commitment = %s, commitment_cents = %s, currency = %s WHERE fund_id = %s"
     conn.execute(set_row, (None, 200_000_000, "EUR", "F-1004"))  # text cleared, cents left behind
     conn.execute(set_row, ("£9 GBP", 200_000_000, "EUR", "F-1005"))  # text changed, cents left behind
