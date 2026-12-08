@@ -13,6 +13,9 @@ Decisions, all visible in tests/test_commitment.py:
 
 migrations/0003 carries a frozen SQL copy of these rules for the backfill;
 tests/test_backfill.py holds the two implementations to the same answers.
+
+From step 4 the structured columns are the source of truth and the text is derived from
+them: format_commitment() renders the display string that older clients still expect.
 """
 
 import re
@@ -20,6 +23,10 @@ import re
 SYMBOL_CURRENCY = {"$": "USD", "£": "GBP", "€": "EUR", "¥": "JPY"}
 SUPPORTED_CURRENCIES = frozenset(SYMBOL_CURRENCY.values())
 MAX_CENTS = 2**63 - 1  # bigint
+_CURRENCY_SYMBOL = {code: symbol for symbol, code in SYMBOL_CURRENCY.items()}
+
+# Text that means "we do not know the commitment". Accepted on input and stored as NULL.
+UNKNOWN_LABELS = frozenset({"", "not reported", "undisclosed", "tbd"})
 
 # Whitespace and letters are matched as ASCII only, so the SQL copy in the backfill
 # migration can match this byte for byte without depending on the database's locale.
@@ -64,3 +71,20 @@ def parse_commitment(text: str | None) -> tuple[int, str] | None:
     if cents > MAX_CENTS:
         return None
     return cents, currency
+
+
+def is_unknown_label(text: str | None) -> bool:
+    return text is None or text.strip(_SPACE).lower() in UNKNOWN_LABELS
+
+
+def format_commitment(cents: int | None, currency: str | None) -> str | None:
+    """Render the canonical display string, e.g. (120000000, "USD") -> "$1,200,000 USD".
+
+    It is the shape most of the original data already had, and parse_commitment() reads
+    it back to exactly the same (cents, currency).
+    """
+    if cents is None or currency is None:
+        return None
+    whole, fraction = divmod(cents, 100)
+    amount = f"{whole:,}" + (f".{fraction:02d}" if fraction else "")
+    return f"{_CURRENCY_SYMBOL.get(currency, '')}{amount} {currency}"

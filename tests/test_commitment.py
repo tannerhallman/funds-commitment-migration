@@ -2,7 +2,7 @@ import csv
 
 import pytest
 
-from api.commitment import parse_commitment
+from api.commitment import format_commitment, is_unknown_label, parse_commitment
 from api.config import CSV_PATH
 
 # One example of every shape that occurs in data/funds.csv ...
@@ -62,3 +62,42 @@ def test_every_csv_value_is_either_parsed_or_a_known_unknown():
     unknown = {v for v in values if parse_commitment(v) is None}
     assert unknown == {"", "Not reported", "Undisclosed", "TBD"}
     assert sum(parse_commitment(v) is not None for v in values) == 475
+
+
+@pytest.mark.parametrize(
+    "cents, currency, expected",
+    [
+        (1_500_000_000, "USD", "$15,000,000 USD"),
+        (1_000_000_025, "USD", "$10,000,000.25 USD"),
+        (2_500_000_050, "USD", "$25,000,000.50 USD"),
+        (5, "USD", "$0.05 USD"),
+        (0, "USD", "$0 USD"),
+        (1_250_000_000, "GBP", "£12,500,000 GBP"),
+        (4_000_000_000, "EUR", "€40,000,000 EUR"),
+        (112_500_000_000, "JPY", "¥1,125,000,000 JPY"),
+        (None, None, None),
+    ],
+)
+def test_format_commitment(cents, currency, expected):
+    assert format_commitment(cents, currency) == expected
+
+
+def test_format_then_parse_is_lossless_for_every_csv_value():
+    """The derived display string means exactly what the structured columns say."""
+    with open(CSV_PATH, newline="", encoding="utf-8-sig") as f:
+        parsed = {parse_commitment(row["commitment"]) for row in csv.DictReader(f)} - {None}
+    assert len(parsed) > 50
+    for cents, currency in parsed:
+        assert parse_commitment(format_commitment(cents, currency)) == (cents, currency)
+
+
+@pytest.mark.parametrize("text", [None, "", "  ", "TBD", "tbd", "Undisclosed", " Not reported "])
+def test_unknown_labels(text):
+    assert is_unknown_label(text)
+    assert parse_commitment(text) is None
+
+
+@pytest.mark.parametrize("text", ["banana", "CAD 100", "$100 EUR", "1,000,000"])
+def test_unparseable_text_is_not_an_unknown_label(text):
+    assert not is_unknown_label(text)
+    assert parse_commitment(text) is None
