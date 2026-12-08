@@ -58,14 +58,13 @@ def get_fund(fund_id: str, conn: Connection = Depends(get_conn)):
 
 @app.post("/api/funds", response_model=Fund, status_code=201)
 def create_fund(body: FundCreate, conn: Connection = Depends(get_conn)):
-    c = resolve(body)
+    cents, currency = resolve(body)
     fund = repo.create_fund(
         conn,
         {
             **body.model_dump(exclude={"commitment", "commitment_cents", "currency"}),
-            "commitment": c.text,
-            "commitment_cents": c.cents,
-            "currency": c.currency,
+            "commitment_cents": cents,
+            "currency": currency,
         },
     )
     if fund is None:
@@ -77,8 +76,8 @@ def create_fund(body: FundCreate, conn: Connection = Depends(get_conn)):
 def update_commitment(fund_id: str, body: CommitmentUpdate, conn: Connection = Depends(get_conn)):
     if not body.model_fields_set:
         raise HTTPException(422, "send commitment, or commitment_cents and currency")
-    c = resolve(body)
-    fund = repo.update_commitment(conn, fund_id, c.text, c.cents, c.currency)
+    cents, currency = resolve(body)
+    fund = repo.update_commitment(conn, fund_id, cents, currency)
     if fund is None:
         raise HTTPException(404, "fund not found")
     return present(fund)
