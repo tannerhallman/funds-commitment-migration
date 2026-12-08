@@ -33,10 +33,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const listFunds = () => request<Fund[]>("/api/funds");
 
-// Still sent as text: during the step 4 rollout some API instances are older and would
-// reject the structured fields. The frontend switches once every instance accepts them.
-export const updateCommitment = (fundId: string, commitment: string | null) =>
+// Sent in structured form. Every API instance accepts this from step 4 on, so the
+// frontend may only ship this once step 4 is on 100% of API instances.
+export const updateCommitment = (
+  fundId: string,
+  commitment: { cents: number; currency: string } | null,
+) =>
   request<Fund>(`/api/funds/${encodeURIComponent(fundId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ commitment }),
+    body: JSON.stringify({
+      commitment_cents: commitment?.cents ?? null,
+      currency: commitment?.currency ?? null,
+    }),
   });

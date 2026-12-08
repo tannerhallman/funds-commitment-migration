@@ -178,3 +178,7 @@ tbody tr:last-child td {
 .code {
   font-size: 11px;
 }
+
+.editor input[aria-invalid="true"] {
+  border-color: var(--error-text);
+}
