@@ -27,6 +27,8 @@ export default function App() {
     );
   }, [funds, query, strategy]);
 
+  const totals = useMemo(() => totalsByCurrency(visible), [visible]);
+
   async function save(fundId: string, text: string) {
     try {
       const updated = await updateCommitment(fundId, text.trim() === "" ? null : text);
@@ -66,6 +68,19 @@ export default function App() {
           ))}
         </select>
       </div>
+
+      {totals.length > 0 && (
+        <dl className="totals" aria-label="Total commitment by currency">
+          {totals.map((t) => (
+            <div key={t.currency}>
+              <dt>
+                {t.currency} <span className="muted">· {t.count} funds</span>
+              </dt>
+              <dd>{formatMoney(t.cents, t.currency)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {error && (
         <p className="error" role="alert">
@@ -107,7 +122,7 @@ export default function App() {
                       onClick={() => setEditing(f.fund_id)}
                       title="Edit commitment"
                     >
-                      {f.commitment ?? <span className="muted">—</span>}
+                      <Commitment fund={f} />
                     </button>
                   )}
                 </td>
@@ -120,6 +135,42 @@ export default function App() {
       </div>
     </main>
   );
+}
+
+function formatMoney(cents: number, currency: string) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
+
+// Sums are only meaningful per currency, and only possible with the structured fields.
+function totalsByCurrency(funds: Fund[]) {
+  const byCurrency = new Map<string, { cents: number; count: number }>();
+  for (const f of funds) {
+    if (f.commitment_cents == null || f.currency == null) continue;
+    const t = byCurrency.get(f.currency) ?? { cents: 0, count: 0 };
+    byCurrency.set(f.currency, { cents: t.cents + f.commitment_cents, count: t.count + 1 });
+  }
+  return [...byCurrency]
+    .map(([currency, t]) => ({ currency, ...t }))
+    .sort((a, b) => b.count - a.count);
+}
+
+function Commitment({ fund }: { fund: Fund }) {
+  // Tolerant reader: use the structured fields when the response has them, otherwise
+  // fall back to the display string an older API instance sends.
+  if (fund.commitment_cents != null && fund.currency != null) {
+    return (
+      <>
+        {formatMoney(fund.commitment_cents, fund.currency)}{" "}
+        <span className="muted code">{fund.currency}</span>
+      </>
+    );
+  }
+  return <>{fund.commitment ?? <span className="muted">—</span>}</>;
 }
 
 function CommitmentEditor(props: {
