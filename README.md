@@ -16,6 +16,7 @@ keeps serving correct traffic against this step's schema, because under a rollin
 | 2 | `step-2-dual-write` | code | Every write fills the new columns as well as the text; reads still use the text |
 | 3 | `step-3-backfill` | data + schema | Reconcile every row from its text in batches, then add and validate constraints |
 | 4 | `step-4-read-new-columns` | code | Read from the new columns; still write the text for step-3 instances |
+| 5 | `step-5-stop-writing-text` | code | No code reads or writes `commitment` any more; frontend sends structured edits |
 
 ## Run it
 

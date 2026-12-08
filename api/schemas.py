@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from .commitment import (
     MAX_CENTS,
     SUPPORTED_CURRENCIES,
-    format_commitment,
     is_unknown_label,
     parse_commitment,
 )
@@ -27,17 +26,12 @@ class Fund(BaseModel):
     reported_at: date
 
 
-class ResolvedCommitment(BaseModel):
-    text: str | None  # what goes in the legacy text column
-    cents: int | None
-    currency: str | None
-
-
 class CommitmentInput(BaseModel):
     """A commitment can be sent either way:
 
       * structured: {"commitment_cents": 120000000, "currency": "USD"}, or both null
-      * legacy text: {"commitment": "$1,200,000 USD"}, as before step 4
+      * legacy text: {"commitment": "$1,200,000 USD"}, as before step 4. It is parsed
+        into the structured form; the text itself is not stored anywhere.
 
     Unknown fields are rejected rather than silently dropped: a client built against a
     newer API version gets a 422 from an older instance instead of a silent no-op.
@@ -49,8 +43,9 @@ class CommitmentInput(BaseModel):
     commitment_cents: int | None = Field(default=None, ge=0, le=MAX_CENTS)
     currency: str | None = None
 
-    def resolve_commitment(self) -> ResolvedCommitment:
-        """Raises ValueError with a client-facing message if the input is not usable."""
+    def resolve_commitment(self) -> tuple[int | None, str | None]:
+        """Return (commitment_cents, currency). Raises ValueError with a client-facing
+        message if the input is not usable."""
         sent = self.model_fields_set
         if {"commitment_cents", "currency"} & sent:
             if "commitment" in sent:
@@ -59,21 +54,14 @@ class CommitmentInput(BaseModel):
                 raise ValueError("commitment_cents and currency must be given together")
             if self.currency is not None and self.currency not in SUPPORTED_CURRENCIES:
                 raise ValueError(f"currency must be one of {', '.join(sorted(SUPPORTED_CURRENCIES))}")
-            return ResolvedCommitment(
-                text=format_commitment(self.commitment_cents, self.currency),
-                cents=self.commitment_cents,
-                currency=self.currency,
-            )
+            return self.commitment_cents, self.currency
 
-        # Legacy text. It is stored as typed, because instances still on step 3 read it.
         parsed = parse_commitment(self.commitment)
         if parsed is not None:
-            return ResolvedCommitment(text=self.commitment, cents=parsed[0], currency=parsed[1])
+            return parsed
         if is_unknown_label(self.commitment):
-            return ResolvedCommitment(text=self.commitment, cents=None, currency=None)
-        # Before step 4 any text was stored and echoed back. Now that reads come from the
-        # structured columns, text we cannot understand would silently read back as
-        # "unknown", so it is refused instead.
+            return None, None
+        # Text we cannot understand would silently read back as "unknown", so it is refused.
         raise ValueError(
             f"could not read {self.commitment!r} as a commitment; expected something like "
             f"'$1,200,000 USD' ({', '.join(sorted(SUPPORTED_CURRENCIES))})"

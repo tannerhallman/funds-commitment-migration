@@ -1,4 +1,4 @@
-"""Step 4: what the API accepts for a commitment, and what it stores for each."""
+"""What the API accepts for a commitment, and what it resolves each form to."""
 
 import pytest
 from pydantic import ValidationError
@@ -7,26 +7,25 @@ from api.schemas import CommitmentUpdate
 
 
 def resolve(**body):
-    r = CommitmentUpdate(**body).resolve_commitment()
-    return r.text, r.cents, r.currency
+    return CommitmentUpdate(**body).resolve_commitment()
 
 
-def test_structured_input_also_produces_the_legacy_text():
-    assert resolve(commitment_cents=120_000_000, currency="USD") == ("$1,200,000 USD", 120_000_000, "USD")
+def test_structured_input_is_used_as_given():
+    assert resolve(commitment_cents=120_000_000, currency="USD") == (120_000_000, "USD")
 
 
-def test_structured_null_clears_everything():
-    assert resolve(commitment_cents=None, currency=None) == (None, None, None)
+def test_structured_null_clears_the_commitment():
+    assert resolve(commitment_cents=None, currency=None) == (None, None)
 
 
-def test_legacy_text_is_stored_as_typed_and_parsed():
-    assert resolve(commitment="USD 10,000,000") == ("USD 10,000,000", 1_000_000_000, "USD")
-    assert resolve(commitment="~$5,000,000 USD") == ("~$5,000,000 USD", 500_000_000, "USD")
+def test_legacy_text_is_still_accepted_and_parsed():
+    assert resolve(commitment="USD 10,000,000") == (1_000_000_000, "USD")
+    assert resolve(commitment="~$5,000,000 USD") == (500_000_000, "USD")
 
 
 @pytest.mark.parametrize("text", [None, "", "TBD", "Undisclosed", "Not reported"])
 def test_legacy_unknown_is_accepted_as_unknown(text):
-    assert resolve(commitment=text) == (text, None, None)
+    assert resolve(commitment=text) == (None, None)
 
 
 @pytest.mark.parametrize(

@@ -29,9 +29,9 @@ export default function App() {
 
   const totals = useMemo(() => totalsByCurrency(visible), [visible]);
 
-  async function save(fundId: string, text: string) {
+  async function save(fundId: string, commitment: { cents: number; currency: string } | null) {
     try {
-      const updated = await updateCommitment(fundId, text.trim() === "" ? null : text);
+      const updated = await updateCommitment(fundId, commitment);
       setFunds((prev) => prev!.map((f) => (f.fund_id === fundId ? updated : f)));
       setEditing(null);
       setError(null);
@@ -113,7 +113,7 @@ export default function App() {
                   {editing === f.fund_id ? (
                     <CommitmentEditor
                       fund={f}
-                      onSave={(text) => save(f.fund_id, text)}
+                      onSave={(commitment) => save(f.fund_id, commitment)}
                       onCancel={() => setEditing(null)}
                     />
                   ) : (
@@ -173,28 +173,67 @@ function Commitment({ fund }: { fund: Fund }) {
   return <>{fund.commitment ?? <span className="muted">—</span>}</>;
 }
 
+const CURRENCIES = ["USD", "EUR", "GBP", "JPY"];
+
+// "1,200,000.50" -> 120000050. Done on the digits, never through a float, so no cent is
+// lost to rounding. Returns null if the text is not an amount.
+function amountToCents(text: string): number | null {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim().replace(/,/g, ""));
+  if (!m) return null;
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function centsToAmount(cents: number): string {
+  const fraction = cents % 100;
+  return `${Math.floor(cents / 100)}${fraction ? "." + String(fraction).padStart(2, "0") : ""}`;
+}
+
 function CommitmentEditor(props: {
   fund: Fund;
-  onSave: (text: string) => void;
+  onSave: (commitment: { cents: number; currency: string } | null) => void;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState(props.fund.commitment ?? "");
+  const { fund } = props;
+  const [amount, setAmount] = useState(
+    fund.commitment_cents != null ? centsToAmount(fund.commitment_cents) : "",
+  );
+  const [currency, setCurrency] = useState(fund.currency ?? "USD");
+  const [invalid, setInvalid] = useState(false);
+
   return (
     <form
       className="editor"
       onSubmit={(e) => {
         e.preventDefault();
-        props.onSave(text);
+        if (amount.trim() === "") return props.onSave(null); // empty means unknown
+        const cents = amountToCents(amount);
+        if (cents === null) return setInvalid(true);
+        props.onSave({ cents, currency });
       }}
     >
       <input
         autoFocus
-        value={text}
-        placeholder="$1,200,000 USD"
-        onChange={(e) => setText(e.target.value)}
+        inputMode="decimal"
+        value={amount}
+        placeholder="Amount, blank if unknown"
+        aria-invalid={invalid}
+        onChange={(e) => {
+          setAmount(e.target.value);
+          setInvalid(false);
+        }}
         onKeyDown={(e) => e.key === "Escape" && props.onCancel()}
-        aria-label={`Commitment for ${props.fund.fund_name}`}
+        aria-label={`Commitment amount for ${fund.fund_name}`}
       />
+      <select
+        value={currency}
+        onChange={(e) => setCurrency(e.target.value)}
+        aria-label="Currency"
+      >
+        {CURRENCIES.map((c) => (
+          <option key={c}>{c}</option>
+        ))}
+      </select>
       <button type="submit">Save</button>
       <button type="button" onClick={props.onCancel}>
         Cancel
