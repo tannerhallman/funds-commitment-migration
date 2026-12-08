@@ -10,6 +10,8 @@ display string), so the same script replays any pair of consecutive steps:
   2. both versions report the same money for every fund (amount + currency), even if
      one renders "USD 10,000,000" and the other "$10,000,000 USD"
   3. a write through either version is read back correctly through the other
+  4. read-your-writes holds across instances: a row is visible to the other version the
+     moment the create has returned
 """
 
 import json
@@ -111,6 +113,23 @@ def main(old, new):
         check(f"clear via {rname}", status == 200, str(status))
         status, got = call(writer, "GET", f"/api/funds/{fid}")
         check(f"  read via {wname}", status == 200 and got["commitment"] is None, str(got))
+
+    missing = 0
+    for i in range(50):
+        writer, reader = (old, new) if i % 2 else (new, old)
+        fid = f"SMOKE-{uuid.uuid4().hex[:8]}"
+        fund = {
+            "fund_id": fid,
+            "fund_name": "Smoke Test Fund",
+            "manager": "Smoke",
+            "strategy": "Buyout",
+            "vintage_year": 2024,
+            "commitment": None,
+            "reported_at": "2026-01-01",
+        }
+        call(writer, "POST", "/api/funds", fund)
+        missing += call(reader, "GET", f"/api/funds/{fid}")[0] != 200
+    check("50 creates are each immediately visible to the other version", not missing, f"{missing} were not")
 
     print("\nPASS" if not failures else f"\n{failures} check(s) FAILED")
     return 1 if failures else 0
