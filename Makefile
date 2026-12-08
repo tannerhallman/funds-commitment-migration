@@ -8,7 +8,7 @@ export DATABASE_URL
 db: ## start local Postgres (docker) and wait until it accepts connections
 	docker compose up -d --wait db
 
-seed: ## drop and recreate the database, load the CSV (baseline schema only)
+seed: ## drop and recreate the database, load the CSV (starts the Docker Postgres if none is running)
 	uv run python -m api.seed
 
 migrate: ## apply every migration up to the current checkout
