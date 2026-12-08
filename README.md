@@ -59,18 +59,7 @@ Only 318 of the 500 rows look like `$1,200,000 USD`. `tests/test_commitment.py` 
 - **Four currencies are accepted: USD, EUR, GBP, JPY.** Anything else, or a symbol and code that
   disagree, is treated as unknown rather than guessed at.
 
-### Out of scope
-
-- **Keeping "approximate" and the reason a commitment is unknown.** Both are lost when the text is
-  dropped. If they matter they want their own columns, added before step 6.
-- **Removing the `commitment` string from API responses and the legacy text input.** They are kept so
-  older clients keep working. Retiring them is the same expand/contract sequence one layer up, between
-  the API and its clients.
-- **Backfill at production scale.** It is batched and resumable, but a large table would also want
-  throttling, replication-lag checks, and to run as a job outside the deploy.
-- **Enforcing the gates.** Here they are stated in each PR. In production the deploy pipeline should
-  refuse to run a migration until the required code version is on every instance.
-- **Down migrations, auth, pagination, an ORM, frontend tests.**
+What was left out of scope is listed at the end of this README.
 
 ## Run it
 
@@ -152,8 +141,8 @@ is six steps, one branch and one open PR each, every branch cut from the one bef
 | 5 | [#5](https://github.com/tannerhallman/funds-commitment-migration/pull/5) | `step-5-stop-writing-text` | code |
 | 6 | [#6](https://github.com/tannerhallman/funds-commitment-migration/pull/6) | `step-6-drop-commitment` | schema |
 
-The README on `step-6-drop-commitment` adds the gate before each step, where rollback stops being
-possible, and the decisions made about the messy values in the CSV.
+The gate before each step, where rollback stops being possible, and the decisions made about the messy
+values in the CSV are at the top of this README.
 
 ### Out of scope
 
