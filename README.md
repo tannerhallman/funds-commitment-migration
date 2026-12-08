@@ -9,15 +9,15 @@ A minimal app over `data/funds.csv`: Postgres, a Python API (FastAPI + psycopg, 
 Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 20+.
 
 ```sh
-make db                 # start Postgres 16 in Docker on localhost:5433
 make seed               # drop and recreate the database, load the CSV
+                        #   (starts Postgres 16 in Docker on localhost:5433 if it is not running)
 make migrate            # apply every migration up to the current checkout
 make serve PORT=8000    # run the API on that port
 make web PORT=8000      # React dev server on :5173, proxying /api to that API
 ```
 
 Every target reads `DATABASE_URL` (default `postgresql://funds:funds@localhost:5433/funds`), so you can
-point it at any Postgres instead of the Docker one.
+point it at any Postgres instead of the Docker one. `make db` starts the Docker one on its own.
 
 ## Replaying two versions against one database
 
@@ -69,3 +69,34 @@ scripts/        replay.sh + smoke.py, the two-version compatibility check
 tests/          pytest; database tests run against a separate <dbname>_test database
 web/            Vite + React + TypeScript
 ```
+
+## Part 2: where the migration is
+
+`main` is only the starting point. Moving `commitment` to `commitment_cents bigint` + `currency char(3)`
+is six steps, one branch and one open PR each, every branch cut from the one before:
+
+| # | PR | Branch | Kind |
+|---|---|---|---|
+| 1 | [#1](https://github.com/tannerhallman/funds-commitment-migration/pull/1) | `step-1-add-columns` | schema |
+| 2 | [#2](https://github.com/tannerhallman/funds-commitment-migration/pull/2) | `step-2-dual-write` | code |
+| 3 | [#3](https://github.com/tannerhallman/funds-commitment-migration/pull/3) | `step-3-backfill` | data + schema |
+| 4 | [#4](https://github.com/tannerhallman/funds-commitment-migration/pull/4) | `step-4-read-new-columns` | code |
+| 5 | [#5](https://github.com/tannerhallman/funds-commitment-migration/pull/5) | `step-5-stop-writing-text` | code |
+| 6 | [#6](https://github.com/tannerhallman/funds-commitment-migration/pull/6) | `step-6-drop-commitment` | schema |
+
+The README on `step-6-drop-commitment` adds the gate before each step, where rollback stops being
+possible, and the decisions made about the messy values in the CSV.
+
+### Out of scope
+
+- **Keeping "approximate" (`~`) and the reason a commitment is unknown** (`Undisclosed`, `TBD`,
+  `Not reported`). Both are lost when the text column is dropped. If they matter they want their own
+  columns, added before step 6.
+- **Removing the `commitment` string from API responses and the legacy text input.** They are kept so
+  older clients keep working. Retiring them is the same expand/contract sequence one layer up, between
+  the API and its clients.
+- **Backfill at production scale.** It is batched and resumable, but a large table would also want
+  throttling, replication-lag checks, and to run as a job outside the deploy.
+- **Enforcing the gates between steps.** They are stated in each PR. In production the deploy pipeline
+  should refuse to run a migration until the required code version is on every instance.
+- **Down migrations, auth, pagination, an ORM, frontend tests.**
